@@ -274,5 +274,5 @@ SELECT * FROM leave_requests;
 
 # Author
 
-Bhargav Nikhil
+Nikhil Srikar Mangalampalli
 FastAPI + SQL Server API Project
