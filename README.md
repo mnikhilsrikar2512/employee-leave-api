@@ -1,278 +1,85 @@
-# Employee Leave Management API
+# Employee Leave API
 
-A RESTful API built using **FastAPI** and **SQL Server** to manage employees and their leave requests.
-The application allows organizations to track employee leave applications, approvals, and leave balances efficiently.
+[![CI](https://github.com/mnikhilsrikar2512/employee-leave-api/actions/workflows/ci.yml/badge.svg)](https://github.com/mnikhilsrikar2512/employee-leave-api/actions/workflows/ci.yml)
 
----
+A REST API for leave requests. Employees apply and see what they have left. Managers approve or reject.
 
-# Tech Stack
+Built with FastAPI, SQLAlchemy and Pydantic. Runs on SQL Server, or on SQLite with nothing to install.
 
-* **Backend Framework:** FastAPI
-* **Database:** Microsoft SQL Server
-* **ORM:** SQLAlchemy
-* **Validation:** Pydantic
-* **Containerization:** Docker
-* **Database Client:** Azure Data Studio
-* **Language:** Python
+## The rules it enforces
 
----
+- **Allowance:** a request cannot use more days than the leave type has left that year. Pending requests count, so the same days cannot be promised twice.
+- **Working days:** only Monday to Friday are counted. Leave across New Year uses each year's own allowance.
+- **No overlaps:** an employee cannot hold two requests for the same date. Rejected requests free their dates.
+- **Sensible dates:** leave cannot end before it starts, start before the joining date, or cover only a weekend.
+- **Final decisions:** a pending request is approved or rejected once, never by the person who asked.
+- **Safe under load:** two requests sent at the same moment cannot overspend an allowance.
 
-# Features
+Public holidays are counted as working days, because there is no holiday calendar yet.
 
-* Create and manage employees
-* Apply for leave
-* Approve or reject leave requests
-* View leave history for employees
-* Leave validation rules
-* Auto-generated API documentation with Swagger
+## Who can do what
 
----
+| Endpoint | Employee | Manager |
+| --- | --- | --- |
+| `POST /auth/login` | yes | yes |
+| `GET /leave-types` | yes | yes |
+| `POST /leave/apply` | for themselves | for themselves |
+| `GET /leave/{employee_id}` | own only | anyone |
+| `GET /leave/{employee_id}/balance?year=2026` | own only | anyone |
+| `GET /leave?status=pending` | no | yes |
+| `PUT /leave/{leave_id}/status` | no | yes, except their own |
+| `POST /employee`, `GET /employees` | no | yes |
 
-# Project Structure
+Passwords are hashed with scrypt. Sign-in returns a token that lasts eight hours.
 
-```
-employee-leave-api
-│
-├── app
-│   ├── main.py              # FastAPI application entry point
-│   ├── database.py          # Database connection configuration
-│   ├── models.py            # SQLAlchemy database models
-│   ├── schemas.py           # Pydantic request/response schemas
-│   ├── crud.py              # Database operations
-│   │
-│   └── routers
-│       ├── employee.py      # Employee endpoints
-│       └── leave.py         # Leave management endpoints
-│
-├── requirements.txt
-└── README.md
-```
+## Run it
 
----
-
-# Database Schema
-
-## Employees Table
-
-| Column       | Type    | Description           |
-| ------------ | ------- | --------------------- |
-| id           | INT     | Primary Key           |
-| name         | VARCHAR | Employee name         |
-| department   | VARCHAR | Department name       |
-| email        | VARCHAR | Unique email          |
-| joining_date | DATE    | Employee joining date |
-
-## Leave Types Table
-
-| Column            | Type    |
-| ----------------- | ------- |
-| id                | INT     |
-| type_name         | VARCHAR |
-| max_days_per_year | INT     |
-
-## Leave Requests Table
-
-| Column        | Type     |
-| ------------- | -------- |
-| id            | INT      |
-| employee_id   | INT      |
-| leave_type_id | INT      |
-| start_date    | DATE     |
-| end_date      | DATE     |
-| status        | VARCHAR  |
-| applied_on    | DATETIME |
-
----
-
-# API Endpoints
-
-## Employee APIs
-
-### Create Employee
-
-```
-POST /employee
-```
-
-Example Request
-
-```json
-{
-"name": "Rahul Sharma",
-"department": "Engineering",
-"email": "rahul@test.com",
-"joining_date": "2024-01-10"
-}
-```
-
----
-
-### Get All Employees
-
-```
-GET /employees
-```
-
----
-
-## Leave APIs
-
-### Apply Leave
-
-```
-POST /leave/apply
-```
-
-Example Request
-
-```json
-{
-"employee_id": 1,
-"leave_type_id": 1,
-"start_date": "2024-06-10",
-"end_date": "2024-06-12"
-}
-```
-
----
-
-### Get Employee Leaves
-
-```
-GET /leave/{employee_id}
-```
-
----
-
-### Approve or Reject Leave
-
-```
-PUT /leave/{leave_id}/status
-```
-
-Example Request
-
-```json
-{
-"status": "approved"
-}
-```
-
----
-
-# Business Rules Implemented
-
-* Leave start date must not be after end date
-* Leave type must exist before applying
-* Leave requests default to **pending status**
-* Leave status can be updated to **approved** or **rejected**
-
----
-
-# Setup Instructions
-
-## 1. Clone the Repository
-
-```
-git clone https://github.com/yourusername/employee-leave-api.git
-cd employee-leave-api
-```
-
----
-
-## 2. Create Virtual Environment
-
-```
+```bash
 python3 -m venv venv
 source venv/bin/activate
-```
-
----
-
-## 3. Install Dependencies
-
-```
 pip install -r requirements.txt
-```
-
----
-
-## 4. Start SQL Server with Docker
-
-```
-docker run -e "ACCEPT_EULA=Y" \
--e "SA_PASSWORD=StrongPass@123" \
--p 1433:1433 \
---name sqlserver \
--d mcr.microsoft.com/mssql/server:2022-latest
-```
-
----
-
-## 5. Create Database
-
-Using Azure Data Studio:
-
-```
-CREATE DATABASE LeaveManagement;
-```
-
-Create the required tables and insert leave types.
-
----
-
-## 6. Run the API
-
-```
+python -m app.setup
 uvicorn app.main:app --reload
 ```
 
----
+`app.setup` creates the tables, three leave types and the first manager. Open http://127.0.0.1:8000/docs, choose **Authorize** and sign in with the manager's email and password.
 
-# API Documentation
+To use SQL Server, copy `.env.example` to `.env` and set `DATABASE_URL`. Set `JWT_SECRET` as well when you run it on a server.
 
-FastAPI automatically generates interactive API documentation.
+## Try it
 
-Swagger UI:
+```bash
+TOKEN=$(curl -s localhost:8000/auth/login -d "username=EMAIL&password=PASSWORD" | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
 
-```
-http://127.0.0.1:8000/docs
-```
+curl localhost:8000/leave/apply -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"leave_type_id": 1, "start_date": "2027-03-01", "end_date": "2027-03-03"}'
 
----
-
-# Example Workflow
-
-1. Create an employee
-2. Apply for leave
-3. View employee leave history
-4. Approve or reject the leave request
-
----
-
-# Testing Database Changes
-
-Open Azure Data Studio and run:
-
-```
-SELECT * FROM employees;
-SELECT * FROM leave_requests;
+curl "localhost:8000/leave/1/balance?year=2027" -H "Authorization: Bearer $TOKEN"
 ```
 
----
+Asking for more than is left returns:
 
-# Future Improvements
+```json
+{"detail": "Casual leave has 9 days left in 2027, but 10 were requested"}
+```
 
-* Leave balance calculation
-* Pagination for employee list
-* Filtering leaves by status
-* Authentication and authorization
-* Unit and integration tests
-* Dockerized API deployment
+## Tests
 
----
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
 
-# Author
+The tests use a temporary SQLite database and cover every rule above, including simultaneous requests. GitHub runs them on SQLite and on SQL Server.
 
-Nikhil Srikar Mangalampalli
-FastAPI + SQL Server API Project
+## Layout
+
+```
+app/main.py       application and error handling
+app/auth.py       password hashing, tokens and role checks
+app/crud.py       leave rules and database work
+app/models.py     tables
+app/schemas.py    request and response shapes
+app/setup.py      first-time setup
+app/routers/      endpoints
+```

@@ -1,43 +1,64 @@
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
-from ..database import SessionLocal
-from .. import schemas, crud
 
-router = APIRouter()
+from .. import crud, models, schemas
+from ..auth import current_employee, require_manager, require_self_or_manager
+from ..database import get_db
 
-
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+router = APIRouter(tags=["leave"])
 
 
-@router.post("/leave/apply")
-def apply_leave(data: schemas.LeaveApply, db: Session = Depends(get_db)):
-
-    try:
-        return crud.apply_leave(db, data)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+@router.get("/leave-types", response_model=list[schemas.LeaveTypeOut], dependencies=[Depends(current_employee)])
+def leave_types(db: Session = Depends(get_db)):
+    return crud.get_leave_types(db)
 
 
-@router.get("/leave/{employee_id}")
-def employee_leaves(employee_id: int, db: Session = Depends(get_db)):
-    return crud.get_employee_leaves(db, employee_id)
-
-
-@router.put("/leave/{leave_id}/status")
-def update_leave_status(
-    leave_id: int,
-    status: schemas.LeaveStatusUpdate,
+@router.post("/leave/apply", status_code=201, response_model=schemas.LeaveOut)
+def apply_leave(
+    data: schemas.LeaveApply,
+    employee: models.Employee = Depends(current_employee),
     db: Session = Depends(get_db),
 ):
+    return crud.apply_leave(db, employee, data)
 
-    leave = crud.update_leave_status(db, leave_id, status.status)
 
-    if not leave:
-        raise HTTPException(status_code=404, detail="Leave request not found")
+@router.get("/leave", response_model=list[schemas.LeaveOut], dependencies=[Depends(require_manager)])
+def all_leaves(
+    status: Literal["pending", "approved", "rejected"] | None = None, db: Session = Depends(get_db)
+):
+    return crud.get_leaves(db, status=status)
 
-    return leave
+
+@router.get(
+    "/leave/{employee_id}",
+    response_model=list[schemas.LeaveOut],
+    dependencies=[Depends(require_self_or_manager)],
+)
+def employee_leaves(employee_id: int, db: Session = Depends(get_db)):
+    return crud.get_leaves(db, employee_id)
+
+
+@router.get(
+    "/leave/{employee_id}/balance",
+    response_model=list[schemas.LeaveBalance],
+    dependencies=[Depends(require_self_or_manager)],
+)
+def leave_balance(
+    employee_id: int,
+    year: int | None = Query(None, ge=1900, le=9998),
+    db: Session = Depends(get_db),
+):
+    return crud.get_balances(db, employee_id, year or date.today().year)
+
+
+@router.put("/leave/{leave_id}/status", response_model=schemas.LeaveOut)
+def decide_leave(
+    leave_id: int,
+    decision: schemas.LeaveStatusUpdate,
+    manager: models.Employee = Depends(require_manager),
+    db: Session = Depends(get_db),
+):
+    return crud.decide_leave(db, manager, leave_id, decision.status)
